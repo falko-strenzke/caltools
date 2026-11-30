@@ -1,4 +1,4 @@
-"""CalDAV access and conversion of VEVENTs into busy intervals."""
+"""CalDAV access, fetching of events and conversion of VEVENTs into busy intervals."""
 
 from __future__ import annotations
 
@@ -138,3 +138,16 @@ def fetch_busy(
     for obj in objects:
         vevents.extend(obj.icalendar_instance.walk("VEVENT"))
     return events_to_busy(vevents, tz, all_day_blocks)
+
+
+def fetch_events(cfg: CalendarConfig, now: datetime) -> list:
+    """Fetch all events not completed at `now` as icalendar calendars, recurrences unexpanded."""
+    from caldav.lib import error
+
+    client = _connect(cfg)
+    calendar = _open_calendar(client, cfg)
+    try:
+        objects = calendar.search(start=now, event=True, expand=False)
+    except error.DAVError as exc:
+        raise CalDAVError(f"search failed on {cfg.url}: {exc}") from exc
+    return [obj.icalendar_instance for obj in objects]

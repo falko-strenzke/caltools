@@ -2,9 +2,11 @@
 
 Command line tools for working with a CalDAV calendar. The first command, `free`, lists the
 free time slots within your working hours for a date range as plain text in German or English,
-ready to paste into an email when arranging appointments.
+ready to paste into an email when arranging appointments. The command `events` lists the
+upcoming events of a calendar.
 
-Requires Python 3.11+ and the packages `caldav` and `icalendar` (installed automatically).
+Requires Python 3.11+ and the packages `caldav`, `icalendar` and `recurring-ical-events`
+(installed automatically).
 
 ## Installation
 
@@ -80,6 +82,37 @@ Mon, 12 Oct 2026: 09:00–11:30, 14:00–17:00
 Tue, 13 Oct 2026: free all day
 Wed, 14 Oct 2026: no free times
 Thu, 15 Oct 2026: 09:00–10:00
+```
+
+### Upcoming events
+
+```
+caltools [-c CONFIG] events [-C NAME] [-l de|en] [--weeks N] [--cancelled]
+```
+
+Lists every event of the calendar that is not completed yet, including events that are
+currently running. Events without a repetition rule are listed without a time limit.
+Recurring events are listed only for the next four weeks (`--weeks N` changes that), with a
+note about the repetition rule; the next occurrence of a recurring event is always listed,
+even if it lies beyond that period. Common rules are described in words, other rules are
+shown as the raw `RRULE`.
+
+Cancelled events are left out; `--cancelled` lists them with a marker. Events shown as free
+and all-day events are listed.
+
+Example:
+
+```
+$ caltools events -C work
+Termine im Kalender 'work' ab 30.11.2026 (Serientermine bis 28.12.2026, mindestens der nächste Termin):
+
+Di, 01.12.2026 10:00–11:00  Team-Meeting  [wöchentlich (Di)]
+Do, 03.12.2026 ganztägig    Messe
+Di, 08.12.2026 10:00–11:00  Team-Meeting  [wöchentlich (Di)]
+Di, 15.12.2026 10:00–11:00  Team-Meeting  [wöchentlich (Di)]
+Di, 22.12.2026 10:00–11:00  Team-Meeting  [wöchentlich (Di)]
+Mi, 17.03.2027 14:00–15:00  Zahnarzt
+Di, 15.06.2027 ganztägig    Geburtstag  [jährlich]
 ```
 
 Exit codes: 0 ok, 2 error (configuration, connection, calendar not found).

@@ -1,6 +1,7 @@
 from datetime import date, datetime, time, timezone
 from zoneinfo import ZoneInfo
 
+import icalendar
 import pytest
 
 from caltools import cli
@@ -125,6 +126,93 @@ def test_calendars_command(config_path, monkeypatch, capsys):
     code, out, _ = run(capsys, "-c", str(config_path), "calendars")
     assert code == 0
     assert out.splitlines() == ["Work       https://x/cal/work/", "Birthdays  https://x/cal/bd/"]
+
+
+EVENTS_ICS = """BEGIN:VCALENDAR
+VERSION:2.0
+PRODID:-//test//EN
+BEGIN:VEVENT
+UID:weekly
+SUMMARY:Team
+DTSTART;TZID=Europe/Berlin:20261006T100000
+DTEND;TZID=Europe/Berlin:20261006T110000
+RRULE:FREQ=WEEKLY;BYDAY=TU
+END:VEVENT
+BEGIN:VEVENT
+UID:dentist
+SUMMARY:Zahnarzt
+DTSTART;TZID=Europe/Berlin:20270317T140000
+DTEND;TZID=Europe/Berlin:20270317T150000
+END:VEVENT
+BEGIN:VEVENT
+UID:off
+SUMMARY:Messe
+STATUS:CANCELLED
+DTSTART;VALUE=DATE:20261203
+END:VEVENT
+END:VCALENDAR
+"""
+
+
+@pytest.fixture
+def fake_events(monkeypatch):
+    calls = []
+
+    def fetch(cfg, now):
+        calls.append((cfg.name, now))
+        return [icalendar.Calendar.from_ical(EVENTS_ICS)]
+
+    monkeypatch.setattr(cli, "fetch_events", fetch)
+    monkeypatch.setattr(cli, "_now", lambda tz: datetime(2026, 11, 30, 12, 0, tzinfo=tz))
+    return calls
+
+
+def test_events_default(config_path, fake_events, capsys):
+    code, out, _ = run(capsys, "-c", str(config_path), "events")
+    assert code == 0
+    assert fake_events == [("work", datetime(2026, 11, 30, 12, 0, tzinfo=TZ))]
+    assert out.splitlines() == [
+        "Termine im Kalender 'work' ab 30.11.2026 (Serientermine bis 28.12.2026, mindestens der nächste Termin):",
+        "",
+        "Di, 01.12.2026 10:00–11:00  Team  [wöchentlich (Di)]",
+        "Di, 08.12.2026 10:00–11:00  Team  [wöchentlich (Di)]",
+        "Di, 15.12.2026 10:00–11:00  Team  [wöchentlich (Di)]",
+        "Di, 22.12.2026 10:00–11:00  Team  [wöchentlich (Di)]",
+        "Mi, 17.03.2027 14:00–15:00  Zahnarzt",
+    ]
+
+
+def test_events_options(config_path, fake_events, capsys):
+    code, out, _ = run(
+        capsys, "-c", str(config_path), "events", "-C", "other", "-l", "en", "--weeks", "1", "--cancelled"
+    )
+    assert code == 0 and fake_events[0][0] == "other"
+    assert out.splitlines() == [
+        "Events in calendar 'other' from 30 Nov 2026 (recurring events until 7 Dec 2026, at least the next occurrence):",
+        "",
+        "Tue, 1 Dec 2026 10:00–11:00   Team  [weekly (Tue)]",
+        "Thu, 3 Dec 2026 all day       Messe (cancelled)",
+        "Wed, 17 Mar 2027 14:00–15:00  Zahnarzt",
+    ]
+
+
+def test_events_weeks_zero_lists_next_occurrence(config_path, fake_events, capsys):
+    _, out, _ = run(capsys, "-c", str(config_path), "events", "--weeks", "0")
+    assert [line for line in out.splitlines() if "Team" in line] == [
+        "Di, 01.12.2026 10:00–11:00  Team  [wöchentlich (Di)]"
+    ]
+
+
+def test_events_errors(config_path, fake_events, monkeypatch, capsys):
+    code, out, err = run(capsys, "-c", str(config_path), "events", "--weeks", "-1")
+    assert code == 2 and out == "" and "--weeks" in err
+
+    def fetch(*a, **k):
+        raise CalDAVError("boom")
+
+    monkeypatch.setattr(cli, "fetch_events", fetch)
+    code, _, err = run(capsys, "-c", str(config_path), "events")
+    assert code == 2 and "error: boom" in err
 
 
 def test_parse_days():

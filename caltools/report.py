@@ -1,10 +1,14 @@
-"""Render free-time overviews as plain text in German or English."""
+"""Render free-time overviews and event lists as plain text in German or English."""
 
 from __future__ import annotations
 
-from datetime import date, datetime, time
+from datetime import date, datetime, time, timedelta
+from typing import TYPE_CHECKING
 
 from .freebusy import DayResult
+
+if TYPE_CHECKING:
+    from .events import Event
 
 _WEEKDAYS = {
     "de": ("Mo", "Di", "Mi", "Do", "Fr", "Sa", "So"),
@@ -18,12 +22,24 @@ _TEXT = {
         "all_day": "ganztägig frei",
         "none": "keine freien Zeiten",
         "no_days": "Keine Arbeitstage im Zeitraum.",
+        "events_header": "Termine im Kalender '{calendar}' ab {today} "
+        "(Serientermine bis {until}, mindestens der nächste Termin):",
+        "no_events": "Keine künftigen Termine.",
+        "event_all_day": "ganztägig",
+        "no_title": "(ohne Titel)",
+        "cancelled": "abgesagt",
     },
     "en": {
         "header": "Available times from {first} to {last} (working hours {start}–{end}):",
         "all_day": "free all day",
         "none": "no free times",
         "no_days": "No working days in this period.",
+        "events_header": "Events in calendar '{calendar}' from {today} "
+        "(recurring events until {until}, at least the next occurrence):",
+        "no_events": "No upcoming events.",
+        "event_all_day": "all day",
+        "no_title": "(no title)",
+        "cancelled": "cancelled",
     },
 }
 
@@ -78,4 +94,52 @@ def render(
         lines.append(text["no_days"])
     for result in results:
         lines.append(format_day_line(result, lang, work_start, work_end))
+    return "\n".join(lines) + "\n"
+
+
+def _day_label(day: date, lang: str) -> str:
+    return f"{_WEEKDAYS[lang][day.weekday()]}, {format_date(day, lang)}"
+
+
+def _format_when(event: Event, lang: str) -> str:
+    first = event.start.date()
+    if event.all_day:
+        last = max(first, event.end.date() - timedelta(days=1))
+        days = _day_label(first, lang)
+        if last != first:
+            days += f" – {_day_label(last, lang)}"
+        return f"{days} {_TEXT[lang]['event_all_day']}"
+    start = f"{_day_label(first, lang)} {format_time(event.start)}"
+    if event.end == event.start:
+        return start
+    if event.end.date() == first:
+        return f"{start}–{format_time(event.end)}"
+    return f"{start} – {_day_label(event.end.date(), lang)} {format_time(event.end)}"
+
+
+def render_events(
+    events: list[Event], lang: str, calendar: str, today: date, recurring_until: date
+) -> str:
+    if lang not in _TEXT:
+        raise ValueError(f"unsupported language '{lang}'")
+    text = _TEXT[lang]
+    lines = [
+        text["events_header"].format(
+            calendar=calendar,
+            today=format_date(today, lang),
+            until=format_date(recurring_until, lang),
+        ),
+        "",
+    ]
+    if not events:
+        lines.append(text["no_events"])
+    whens = [_format_when(event, lang) for event in events]
+    width = max(map(len, whens), default=0)
+    for event, when in zip(events, whens):
+        line = f"{when:<{width}}  {event.summary or text['no_title']}"
+        if event.rule:
+            line += f"  [{event.rule}]"
+        if event.cancelled:
+            line += f" ({text['cancelled']})"
+        lines.append(line)
     return "\n".join(lines) + "\n"
